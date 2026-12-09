@@ -13,6 +13,13 @@ edit the originals in `.agents/skills/`, and symlink any new skill there the sam
 if `.claude/` is excluded locally). On Windows they check out as plain files unless `core.symlinks`
 is on.
 
+`.mcp.json` is a symlink to `.agents/mcp_config.json` (same `mcpServers` format), so Claude Code
+offers the same MCP servers: `supabase`, `supabase-db` and `railway`. They point at **production**
+(Supabase project, its database, Railway) and read `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN`,
+`SUPABASE_DB_URL` and `RAILWAY_API_TOKEN` from your `~/.zshrc`; without them they don't work.
+An interactive Claude Code asks before it enables them, but a `claude -p` run can start them
+without asking. Treat anything done through them as a production write.
+
 ## How the parts fit
 
 | Part | What | Stack |
@@ -24,13 +31,13 @@ is on.
 | `benchmark/` | Offline RAG evaluation scripts (LLM-as-judge via Gemini) against a running AI service | Python |
 | `docker-compose.local.example.yml` | Local stack: `db` (pgvector pg16, :5432), `api` (:8080), `ai-service` (:8000), `frontend` (:3000) | |
 
-- frontend → api only, at `REACT_APP_BASE_URL`. api → ai through the named `HttpClient` `"AiService"`
+- frontend → api only, at `REACT_APP_BASE_URL` (see Configuration). api → ai through the named `HttpClient` `"AiService"`
   (`AI_SERVICE_URL`, default `http://localhost:8000`). ai → api to fetch a book's PDF:
   `GET {MAIN_API_URL}/api/Book/{id}/download`.
 - api and ai share one Postgres. **api owns the schema**: EF migrations in `api/Migrations/` run
   automatically at startup (`db.Database.Migrate()` in `Program.cs`), with snake_case names
   (`UseSnakeCaseNamingConvention`). `ai/app/db/models.py` maps the same tables (`books`,
-  `book_markdowns`, `document_chunks`, `tags`, `authors`): change a column in a migration first, then
+  `book_markdowns`, `document_chunks`, `tags`, `authors`, `ai_tasks`): change a column in a migration first, then
   mirror it there. Embeddings are `vector(2560)`.
 - Production: api and ai on Railway, DB on Supabase (via `SUPABASE_SESSION_POOLER`, PgBouncer), files
   on Backblaze B2, frontend on Netlify.
@@ -48,14 +55,21 @@ Names only; values live in untracked `.env` files and deploy secrets. Never comm
   `wwwroot/Books/Images`). `JWT__Issuer`, `JWT__Audience` and `JWT__SigningKey` are required. Also
   `AllowedOrigins` (comma-separated, default `http://localhost:3000`), `AI_SERVICE_URL`, and for
   mail `RESEND_API_KEY` (or `RESEND_KEY`), `RESEND_FROM_EMAIL`, `SMTP_*` (or `GMAIL_APP_PASSWORD`)
-  and `FEEDBACK_RECIPIENT_EMAIL`. `EmailService` falls back to a real project Gmail address for
-  the sender and recipient, so a local test can send real mail.
+  and `FEEDBACK_RECIPIENT_EMAIL`. `EmailService` tries Resend first (sender `RESEND_FROM_EMAIL`,
+  default `onboarding@resend.dev`), then SMTP (sender `SMTP_USER`, default the project's Gmail
+  address). With neither `RESEND_API_KEY` nor `SMTP_PASS` set it only logs the feedback. The
+  recipient defaults to the project's real Gmail inbox, so a local test with any mail key set and
+  no `FEEDBACK_RECIPIENT_EMAIL` mails the real inbox.
 - **ai**: `app/core/config.py` (pydantic-settings, reads `ai/.env`): `SUPABASE_SESSION_POOLER`,
   else `DATABASE_URL` (URL or ADO.NET-style string). **The pooler wins**: if it is set anywhere,
   `DATABASE_URL` is ignored and ai talks to Supabase. Also `OPENROUTER_API_KEY`, `MAIN_API_URL`,
-  `OLLAMA_API_BASE`, `ENVIRONMENT`. The engine is built at import time, so even importing
+  `OLLAMA_API_BASE`, `ENVIRONMENT`. `MAIN_API_URL` defaults to `http://localhost:8080` (the
+  container port); against a `dotnet run` api set it to `http://localhost:5102`. The engine is built at import time, so even importing
   `app.main` needs a DB URL set; it does not connect until a request needs it.
-- **frontend**: `REACT_APP_BASE_URL` (read in `src/config.ts`), baked in at build time.
+- **frontend**: `src/config.ts` reads `REACT_APP_BASE_URL`, else `REACT_APP_API_URL`, else
+  `http://localhost:8080`; baked in at build time. Against a `dotnet run` api set it to
+  `http://localhost:5102`. `frontend/.env` is gitignored; `.env.example` files in `api/`, `ai/` and
+  `frontend/` list each part's names.
 
 ## Commands
 
@@ -106,11 +120,13 @@ OpenDataLoader runs Java, so the AI service needs a JRE (`ai/Dockerfile` install
 
 ```bash
 cd benchmark && pip install -r requirements.txt
-python benchmark/04_eval_models.py --name <run-name> [--no-hybrid] [--rewrite] [--thinking]
+cd benchmark && python generate_dataset_clean.py      # reads data/raw_docs, writes data/output/testset.csv
+cd benchmark && python 04_eval_models.py --name <run-name> [--no-hybrid] [--rewrite] [--thinking]
 ```
 
-Not run: needs the AI service on `:8000`, a Google GenAI key and a testset CSV
-(`data/output/testset.csv`, produced by `generate_dataset_clean.py`).
+Run them from `benchmark/`: the scripts resolve `data/...` and `.env` against the current
+directory. Not run: needs the AI service at the hard-coded `http://0.0.0.0:8000`, `GEMINI_API_KEY`
+for the generator and `GOOGLE_API_KEY` for the Gemini judge.
 
 ### Whole stack
 
@@ -120,15 +136,12 @@ docker compose -f docker-compose.local.yml up --build
 ```
 
 The example validates (`docker compose -f docker-compose.local.example.yml config -q` ✓); a full
-`up` was not run (needs real keys). The example has drifted from the code:
-- `ai-service` sets `DATABASE_URL_LOCAL` and `UNSTRUCTURED_API_KEY`, which ai never reads (use
-  `DATABASE_URL`), and lacks `MAIN_API_URL` (ai → `http://api:8080`).
-- `api` still sets the dead `Gemini__*` variables and lacks the `RESEND_*` ones.
-- `frontend` lacks `REACT_APP_BASE_URL`.
-
-Neither `api/` nor `ai/` has a `.dockerignore`, and `ai/Dockerfile` does `COPY . .`. A
-`--build` therefore bakes `ai/.env` (secrets, maybe the Supabase pooler) and `ai/.venv` into the
-image, and the baked `.env` then supplies every value compose doesn't set.
+`up` was not run (needs real keys). Its services wire to each other (`DATABASE_URL` → `db`,
+`MAIN_API_URL=http://api:8080`, `AI_SERVICE_URL=http://ai-service:8000`), and `frontend` sets
+`REACT_APP_BASE_URL=http://localhost:8080`, which beats any `frontend/.env`, so a local stack
+talks to the local api, not production. Values compose doesn't set don't leak in from local
+`.env` files: `api/`, `ai/` and `frontend/` each have a `.dockerignore` excluding `.env*` (and
+`bin/`/`obj/`, `.venv/`, `node_modules`).
 
 ## Branches and PRs
 
@@ -139,9 +152,10 @@ owner's call. The next section explains why: `main` is production.
 ## CI/CD (`.github/workflows`)
 
 - `deploy-frontend.yml`: every push to `main`/`master` touching `frontend/**` builds and deploys to
-  Netlify production, so merging a PR that touches `frontend/` is a production deploy. It passes the secret
-  `REACT_APP_API_URL`, which the code never reads; the API URL the build really uses is
-  `REACT_APP_BASE_URL` from the tracked `frontend/.env`.
+  Netlify production, so merging a PR that touches `frontend/` is a production deploy. It can
+  also be run by hand (`workflow_dispatch`), and its `production-branch` is the branch it runs
+  on, so **a manual run from a feature branch deploys that branch to production**. The build gets
+  the API URL from the secret `REACT_APP_API_URL` (the `config.ts` fallback).
 - `health-check.yml`: cron `0 0,12 * * *` (its comment's "every 5 days" is wrong) curls
   `${RAILWAY_API_URL}/health` so Supabase doesn't auto-pause. Keep `HealthController`'s `/health`
   route working.
@@ -168,12 +182,14 @@ owner's call. The next section explains why: `main` is production.
   `src/components/ui/` and the `theme.ts` tokens, not one-off styles.
 - ai: HTTP routes in `app/main.py`, logic in `app/services/` (parsers, chunking strategies behind
   base classes, `rag_service.py`, `llm_service.py`, `query_service.py` with `glossary.json`). Long
-  jobs run as `BackgroundTasks` with in-memory status, so a restart loses in-flight tasks.
+  jobs run in-process as `BackgroundTasks`; their status lives in the `ai_tasks` table
+  (`task_service.py`). A restart kills in-flight jobs and nothing resets their rows, which stay
+  `processing`.
 
 ## Pitfalls
 
-- `frontend/.env` is tracked in git and holds deploy credentials. Don't add values to it, and
-  never print its contents.
+- `frontend/.env` was tracked until commit 74e817f, so its old values remain in git history.
+  It is gitignored now; never commit a `.env` or print one's contents.
 - `api.Tests` does not compile: `UnitTest1.cs` tests a removed `IBookRepository` /
   `MilLib.Repositories` API. (It also targets net9.0, so it needs SDK 9; that is not the compile
   error.) Its `bin/` and `obj/` are committed despite `.gitignore`. Its failure is not caused by
@@ -183,7 +199,10 @@ owner's call. The next section explains why: `main` is production.
 - The deploy workflow sets `CI: false` so ESLint warnings don't fail the build; a local build with
   `CI=true` can fail on warnings production ignores.
 - `api/.gitignore` ignores `*.csv`, `*.log`, `wwwroot/` and more under `api/`; use `git add -f` when
-  such a file must be tracked.
+  such a file must be tracked. Its lines with a trailing `# comment` (`appsettings.*.json`, `*.db`,
+  `*.json`) match nothing, since git reads `#` as a comment only at the start of a line. So
+  `appsettings.Development.json` is tracked and new `*.json`/`*.db` files under `api/` are not
+  ignored: check `git status` before committing.
 - Missing JWT settings don't stop the api from starting. Program.cs only logs "Issues with JWT or
   role seeding", roles and the admin aren't seeded, and the first login or authenticated request
   fails. Read that log line on startup.
