@@ -242,7 +242,14 @@ namespace api.Controllers
         {
             var user = await _userManager.FindByIdAsync(id);
             if (user == null) return NotFound();
-            return Ok(await user.toUserDto(_userManager));
+            var dto = await user.toUserDto(_userManager);
+            // Контакти бачать лише сам користувач та Admin
+            if (user.UserName != User.GetUsername() && !User.IsInRole("Admin"))
+            {
+                dto.Email = null;
+                dto.PhoneNumber = null;
+            }
+            return Ok(dto);
         }
 
         [HttpPost("set-role")]
