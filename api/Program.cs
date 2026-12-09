@@ -153,7 +153,15 @@ builder.Services.AddSingleton<IRagQuotaService, RagQuotaService>();
 
 var aiServiceUrl = builder.Configuration["AI_SERVICE_URL"] ?? "http://localhost:8000";
 
-builder.Services.AddHttpClient("AiService", c => c.BaseAddress = new Uri(aiServiceUrl));
+var aiServiceKey = builder.Configuration["AI_SERVICE_KEY"];
+
+builder.Services.AddHttpClient("AiService", c =>
+{
+    c.BaseAddress = new Uri(aiServiceUrl);
+    // Спільний секрет: AI-сервіс приймає лише запити від api
+    if (!string.IsNullOrEmpty(aiServiceKey))
+        c.DefaultRequestHeaders.Add("X-Internal-Key", aiServiceKey);
+});
 
 builder.Services.AddRateLimiter(options =>
 {

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MilLib.Models.DTOs.Ai;
@@ -22,67 +23,8 @@ namespace MilLib.Controllers
             _ragQuotaService = ragQuotaService;
         }
 
-        // 1. Ендпоїнт для завантаження файлу
-        [HttpPost("upload-to-convert")]
-        public async Task<IActionResult> UploadPdf(IFormFile file)
-        {
-            if (file == null || file.Length == 0)
-                return BadRequest("Файл порожній");
-
-            var client = _httpClientFactory.CreateClient("AiService");
-
-            // Формуємо Multipart запит (так само, як це робить браузер)
-            using var content = new MultipartFormDataContent();
-            using var stream = file.OpenReadStream();
-            var streamContent = new StreamContent(stream);
-            
-            // ВАЖЛИВО: Назва поля "file" має збігатися з параметром `file: UploadFile` у FastAPI
-            content.Add(streamContent, "file", file.FileName);
-
-            // Відправляємо POST у Python
-            var response = await client.PostAsync("rag/convert-to-md/upload", content);
-            
-            if (!response.IsSuccessStatusCode)
-                return StatusCode((int)response.StatusCode, "Помилка комунікації з AI сервісом");
-
-            var responseData = await response.Content.ReadAsStringAsync();
-            
-            // Повертаємо JSON з task_id на фронтенд (чи в Swagger)
-            return Content(responseData, "application/json");
-        }
-
-        // 2. Ендпоїнт для перевірки статусу
-        [HttpGet("status/{taskId}")]
-        public async Task<IActionResult> CheckStatus(string taskId)
-        {
-            var client = _httpClientFactory.CreateClient("AiService");
-            
-            // Відправляємо GET у Python
-            var response = await client.GetAsync($"rag/convert-to-md/status/{taskId}");
-            
-            if (!response.IsSuccessStatusCode)
-                return NotFound("Задачу не знайдено");
-
-            var responseData = await response.Content.ReadAsStringAsync();
-            return Content(responseData, "application/json");
-        }
-
-        [HttpGet("hello")]
-        public async Task<IActionResult> SayHello()
-        {
-            var client = _httpClientFactory.CreateClient("AiService");
-            
-            // Відправляємо GET у Python
-            var response = await client.GetAsync($"/");
-            
-            if (!response.IsSuccessStatusCode)
-                return NotFound("AI Service not found");
-
-            var responseData = await response.Content.ReadAsStringAsync();
-            return Content(responseData, "application/json");
-        }
-
         [HttpPost("extract-metadata")]
+        [Authorize(Roles = "Admin,Librarian")]
         public async Task<IActionResult> ExtractMetadata(IFormFile file)
         {
             if (file == null || file.Length == 0)
@@ -107,12 +49,13 @@ namespace MilLib.Controllers
         }
 
         [HttpGet("extract-metadata/status/{taskId}")]
+        [Authorize(Roles = "Admin,Librarian")]
         public async Task<IActionResult> CheckMetadataStatus(string taskId)
         {
             var client = _httpClientFactory.CreateClient("AiService");
-            
+
             var response = await client.GetAsync($"convert/extract-metadata/status/{taskId}");
-            
+
             if (!response.IsSuccessStatusCode)
                 return NotFound("Задачу не знайдено");
 
@@ -120,23 +63,8 @@ namespace MilLib.Controllers
             return Content(responseData, "application/json");
         }
 
-        [HttpGet("debug-tags")]
-        public async Task<IActionResult> DebugAiTags()
-        {
-            var client = _httpClientFactory.CreateClient("AiService");
-            var response = await client.GetAsync("debug/db-tags");
-            
-            if (!response.IsSuccessStatusCode)
-            {
-                var errorData = await response.Content.ReadAsStringAsync();
-                return StatusCode((int)response.StatusCode, errorData);
-            }
-
-            var responseData = await response.Content.ReadAsStringAsync();
-            return Content(responseData, "application/json");
-        }
-
         [HttpPost("rag/process-book/{bookId}")]
+        [Authorize(Roles = "Admin,Librarian")]
         public async Task<IActionResult> ProcessBookForRag(int bookId)
         {
             var client = _httpClientFactory.CreateClient("AiService");
@@ -154,6 +82,7 @@ namespace MilLib.Controllers
         }
 
         [HttpGet("rag/process-book/status/{taskId}")]
+        [Authorize(Roles = "Admin,Librarian")]
         public async Task<IActionResult> GetProcessBookStatus(string taskId)
         {
             var client = _httpClientFactory.CreateClient("AiService");
@@ -172,6 +101,7 @@ namespace MilLib.Controllers
         }
 
         [HttpPost("rag/parse-pdf/{bookId}")]
+        [Authorize(Roles = "Admin,Librarian")]
         public async Task<IActionResult> ParsePdfToMd(int bookId)
         {
             var client = _httpClientFactory.CreateClient("AiService");
@@ -188,6 +118,7 @@ namespace MilLib.Controllers
         }
 
         [HttpGet("rag/parse-pdf/status/{taskId}")]
+        [Authorize(Roles = "Admin,Librarian")]
         public async Task<IActionResult> GetParsePdfStatus(string taskId)
         {
             var client = _httpClientFactory.CreateClient("AiService");
@@ -296,56 +227,6 @@ namespace MilLib.Controllers
                 await Response.Body.WriteAsync(buffer, 0, bytesRead, cancellationToken);
                 await Response.Body.FlushAsync(cancellationToken);
             }
-        }
-
-        [HttpPost("rag/ask/old")]
-        public async Task<IActionResult> AskRagQuestionOld([FromBody] RagAskRequestDto request, CancellationToken cancellationToken)
-        {
-            if (string.IsNullOrWhiteSpace(request.Query))
-            {
-                return BadRequest("Query cannot be empty.");
-            }
-
-            var deviceId = Request.Headers["X-Device-Id"].FirstOrDefault();
-            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? Request.Headers["X-Forwarded-For"].FirstOrDefault();
-            var currentQuota = await _ragQuotaService.GetQuotaAsync(User, deviceId, ip);
-
-            if (!currentQuota.IsUnlimited && currentQuota.Remaining <= 0)
-            {
-                return StatusCode(StatusCodes.Status429TooManyRequests, new
-                {
-                    message = "Денний ліміт запитів RAG вичерпано",
-                    quota = currentQuota
-                });
-            }
-
-            var client = _httpClientFactory.CreateClient("AiService");
-            var payload = new
-            {
-                query = request.Query,
-                temperature = request.Temperature,
-                enable_thinking = request.EnableThinking,
-                use_hybrid_search = request.UseHybridSearch,
-                rewrite = request.Rewrite,
-                uncensored = request.Uncensored
-            };
-            var jsonContent = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-            
-            var response = await client.PostAsync("rag/ask/old", jsonContent, cancellationToken);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                var errorContent = await response.Content.ReadAsStringAsync();
-                return StatusCode((int)response.StatusCode, errorContent);
-            }
-
-            var responseData = await response.Content.ReadAsStringAsync();
-            if (responseData.Contains("\"answer\"") && !responseData.Contains("\"answer\":\"\"") && !responseData.Contains("\"answer\": \"\""))
-            {
-                await _ragQuotaService.TryConsumeQuotaAsync(User, deviceId, ip);
-            }
-
-            return Content(responseData, "application/json");
         }
     }
 }

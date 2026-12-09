@@ -6,6 +6,7 @@ import uuid
 import httpx
 import pymupdf
 import base64
+import secrets
 
 from fastapi import BackgroundTasks, FastAPI, Depends, File, HTTPException, UploadFile, Request
 from pydantic import BaseModel
@@ -28,7 +29,19 @@ from fastapi.responses import StreamingResponse
 from app.services.query_service import QueryProcessor
 from app.services.task_service import TaskService
 
-app = FastAPI(title="AI Knowledge Service")
+def require_internal_key(request: Request):
+    """Пускає лише запити з ключем api; кореневий / лишається відкритим для перевірки живості."""
+    key = settings.AI_SERVICE_KEY
+    if not key or request.url.path == "/":
+        return
+    if not secrets.compare_digest(request.headers.get("X-Internal-Key", ""), key):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+if not settings.AI_SERVICE_KEY:
+    print("WARNING: AI_SERVICE_KEY не задано, AI-сервіс приймає запити без ключа.")
+
+app = FastAPI(title="AI Knowledge Service", dependencies=[Depends(require_internal_key)])
 
 @app.get("/")
 def root():
