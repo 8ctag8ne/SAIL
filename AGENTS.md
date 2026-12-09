@@ -57,14 +57,18 @@ Names only; values live in untracked `.env` files and deploy secrets. Never comm
   mail `RESEND_API_KEY` (or `RESEND_KEY`), `RESEND_FROM_EMAIL`, `SMTP_*` (or `GMAIL_APP_PASSWORD`)
   and `FEEDBACK_RECIPIENT_EMAIL`. `EmailService` tries Resend first (sender `RESEND_FROM_EMAIL`,
   default `onboarding@resend.dev`), then SMTP (sender `SMTP_USER`, default the project's Gmail
-  address). With neither `RESEND_API_KEY` nor `SMTP_PASS` set it only logs the feedback. The
+  address). With no Resend key (`RESEND_API_KEY`/`RESEND_KEY`) and no SMTP password
+  (`SMTP_PASS`/`GMAIL_APP_PASSWORD`) it only logs the feedback. The
   recipient defaults to the project's real Gmail inbox, so a local test with any mail key set and
   no `FEEDBACK_RECIPIENT_EMAIL` mails the real inbox.
-- **ai**: `app/core/config.py` (pydantic-settings, reads `ai/.env`): `SUPABASE_SESSION_POOLER`,
+- **ai**: `app/core/config.py` (pydantic-settings, reads `.env` from the **current directory**, so
+  start ai from `ai/`: from the repo root it reads the api's root `.env`, which may hold the
+  production pooler): `SUPABASE_SESSION_POOLER`,
   else `DATABASE_URL` (URL or ADO.NET-style string). **The pooler wins**: if it is set anywhere,
   `DATABASE_URL` is ignored and ai talks to Supabase. Also `OPENROUTER_API_KEY`, `MAIN_API_URL`,
   `OLLAMA_API_BASE`, `ENVIRONMENT`. `MAIN_API_URL` defaults to `http://localhost:8080` (the
-  container port); against a `dotnet run` api set it to `http://localhost:5102`. The engine is built at import time, so even importing
+  container port); against a `dotnet run` api set it to `http://localhost:5102`. The engine is
+  built at import time, so even importing
   `app.main` needs a DB URL set; it does not connect until a request needs it.
 - **frontend**: `src/config.ts` reads `REACT_APP_BASE_URL`, else `REACT_APP_API_URL`, else
   `http://localhost:8080`; baked in at build time. Against a `dotnet run` api set it to
@@ -85,7 +89,7 @@ cd api && dotnet ef migrations add <Name>      # new migration; applied on next 
 ```
 
 `dotnet run` was not run directly (no .NET SDK on that machine). The equivalent was ✓: the
-`sail-api` image against a fresh `pgvector/pgvector:pg16` container applied all 9 migrations and
+`sail-api` image against a fresh `pgvector/pgvector:pg16` container applied all migrations (9 at the time) and
 answered `/swagger` and `GET /api/book` with 200. `dotnet ef` was not run (needs the `dotnet-ef`
 tool and a DB).
 
@@ -139,9 +143,10 @@ The example validates (`docker compose -f docker-compose.local.example.yml confi
 `up` was not run (needs real keys). Its services wire to each other (`DATABASE_URL` → `db`,
 `MAIN_API_URL=http://api:8080`, `AI_SERVICE_URL=http://ai-service:8000`), and `frontend` sets
 `REACT_APP_BASE_URL=http://localhost:8080`, which beats any `frontend/.env`, so a local stack
-talks to the local api, not production. Values compose doesn't set don't leak in from local
-`.env` files: `api/`, `ai/` and `frontend/` each have a `.dockerignore` excluding `.env*` (and
-`bin/`/`obj/`, `.venv/`, `node_modules`).
+talks to the local api, not production. `api/` and `ai/` have a `.dockerignore` excluding `.env*`
+(and `bin/`/`obj/`, `.venv/`), so their images don't pick up local `.env` values. `frontend` is
+not built: it bind-mounts `./frontend` and runs `npm start`, so it does read `frontend/.env` for
+every `REACT_APP_*` compose doesn't set.
 
 ## Branches and PRs
 
@@ -151,8 +156,9 @@ owner's call. The next section explains why: `main` is production.
 
 ## CI/CD (`.github/workflows`)
 
-- `deploy-frontend.yml`: every push to `main`/`master` touching `frontend/**` builds and deploys to
-  Netlify production, so merging a PR that touches `frontend/` is a production deploy. It can
+- `deploy-frontend.yml`: every push to `main`/`master` touching `frontend/**` or the workflow file
+  itself builds and deploys to Netlify production, so merging a PR that touches either is a
+  production deploy. It can
   also be run by hand (`workflow_dispatch`), and its `production-branch` is the branch it runs
   on, so **a manual run from a feature branch deploys that branch to production**. The build gets
   the API URL from the secret `REACT_APP_API_URL` (the `config.ts` fallback).
