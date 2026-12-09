@@ -34,15 +34,29 @@ public static class RoleHelper
 
         var userManager = serviceProvider.GetRequiredService<UserManager<User>>();
 
+        var admins = await userManager.GetUsersInRoleAsync("Admin");
+
+        // Знешкодження адміна, створеного старим сидером із публічно відомим паролем: без пароля й без ролі Admin
+        foreach (var legacyAdmin in admins.ToList())
+        {
+            if (await userManager.CheckPasswordAsync(legacyAdmin, "Admin123!"))
+            {
+                await userManager.RemoveFromRoleAsync(legacyAdmin, "Admin");
+                await userManager.RemovePasswordAsync(legacyAdmin);
+                admins.Remove(legacyAdmin);
+                Console.WriteLine($"Admin '{legacyAdmin.UserName}' had the old default password: removed its Admin role and password.");
+            }
+        }
+
         // Адміністратор створюється лише тоді, коли в БД ще немає жодного адміна
-        if ((await userManager.GetUsersInRoleAsync("Admin")).Count > 0)
+        if (admins.Count > 0)
         {
             return;
         }
 
         // Облікові дані беруться лише з конфігурації; без них адміна не створюємо
         var configuration = serviceProvider.GetRequiredService<IConfiguration>();
-        var adminEmail = configuration["ADMIN_EMAIL"];
+        var adminEmail = configuration["ADMIN_EMAIL"]?.Trim();
         var adminPassword = configuration["ADMIN_PASSWORD"];
         if (string.IsNullOrWhiteSpace(adminEmail) || string.IsNullOrWhiteSpace(adminPassword))
         {
@@ -50,21 +64,30 @@ public static class RoleHelper
             return;
         }
 
-        // Завжди новий обліковий запис: роль ніколи не видається наявному користувачу за email чи іменем
+        // Завжди новий обліковий запис: роль ніколи не видається наявному користувачу за email чи іменем.
+        // Ім'я — частина email до '@', щоб сама адреса не показувалась як автор коментарів і списків.
         var user = new User
         {
-            UserName = adminEmail,
+            UserName = adminEmail.Split('@')[0],
             Email = adminEmail
         };
 
         var result = await userManager.CreateAsync(user, adminPassword);
+        if (result.Succeeded)
+        {
+            result = await userManager.AddToRolesAsync(user, new[] { "User", "Admin" });
+            if (!result.Succeeded)
+            {
+                // Без ролі Admin цей обліковий запис лише заблокував би повторну спробу на наступному старті
+                await userManager.DeleteAsync(user);
+            }
+        }
         if (!result.Succeeded)
         {
-            Console.WriteLine($"Admin seeding failed: {string.Join("; ", result.Errors.Select(e => e.Description))}");
+            Console.WriteLine($"Admin seeding failed (set another ADMIN_EMAIL or free this name/email): {string.Join("; ", result.Errors.Select(e => e.Description))}");
             return;
         }
 
-        await userManager.AddToRoleAsync(user, "User");
-        await userManager.AddToRoleAsync(user, "Admin");
+        Console.WriteLine($"Seeded Admin '{user.UserName}' from ADMIN_EMAIL.");
     }
 }
