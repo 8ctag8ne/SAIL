@@ -9,7 +9,7 @@ public static class RoleHelper
     public static async Task SeedRolesAndAdmin(IServiceProvider serviceProvider, ITokenService tokenService)
     {
         var roleManager = serviceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-        
+
         // Визначення системних ролей із фіксованими ідентифікаторами для нової інфраструктури
         var roleDefinitions = new (string Name, string Id)[]
         {
@@ -34,38 +34,37 @@ public static class RoleHelper
 
         var userManager = serviceProvider.GetRequiredService<UserManager<User>>();
 
-        // Пошук дефолтного адміністратора
-        var adminEmail = "admin@example.com";
-        var adminUser = await userManager.FindByEmailAsync(adminEmail) 
-                     ?? await userManager.FindByNameAsync("admin");
-
-        if (adminUser == null)
+        // Адміністратор створюється лише тоді, коли в БД ще немає жодного адміна
+        if ((await userManager.GetUsersInRoleAsync("Admin")).Count > 0)
         {
-            // Створення адміністратора з нуля при розгортанні на новій БД
-            var user = new User
-            {
-                UserName = "admin",
-                Email = adminEmail
-            };
+            return;
+        }
 
-            var result = await userManager.CreateAsync(user, "Admin123!");
-            if (result.Succeeded)
-            {
-                await userManager.AddToRoleAsync(user, "User");
-                await userManager.AddToRoleAsync(user, "Admin");
-            }
-        }
-        else
+        // Облікові дані беруться лише з конфігурації; без них адміна не створюємо
+        var configuration = serviceProvider.GetRequiredService<IConfiguration>();
+        var adminEmail = configuration["ADMIN_EMAIL"];
+        var adminPassword = configuration["ADMIN_PASSWORD"];
+        if (string.IsNullOrWhiteSpace(adminEmail) || string.IsNullOrWhiteSpace(adminPassword))
         {
-            // Якщо користувач вже існує в БД — додаємо тільки ті ролі, яких бракує (нічого не видаляючи)
-            if (!await userManager.IsInRoleAsync(adminUser, "Admin"))
-            {
-                await userManager.AddToRoleAsync(adminUser, "Admin");
-            }
-            if (!await userManager.IsInRoleAsync(adminUser, "User"))
-            {
-                await userManager.AddToRoleAsync(adminUser, "User");
-            }
+            Console.WriteLine("No Admin user exists and ADMIN_EMAIL/ADMIN_PASSWORD are not set: skipping admin seeding.");
+            return;
         }
+
+        // Завжди новий обліковий запис: роль ніколи не видається наявному користувачу за email чи іменем
+        var user = new User
+        {
+            UserName = adminEmail,
+            Email = adminEmail
+        };
+
+        var result = await userManager.CreateAsync(user, adminPassword);
+        if (!result.Succeeded)
+        {
+            Console.WriteLine($"Admin seeding failed: {string.Join("; ", result.Errors.Select(e => e.Description))}");
+            return;
+        }
+
+        await userManager.AddToRoleAsync(user, "User");
+        await userManager.AddToRoleAsync(user, "Admin");
     }
 }
