@@ -31,17 +31,23 @@ from app.services.task_service import TaskService
 
 def require_internal_key(request: Request):
     """Пускає лише запити з ключем api; кореневий / лишається відкритим для перевірки живості."""
-    key = settings.AI_SERVICE_KEY
-    if not key or request.url.path == "/":
+    if request.url.path == "/":
         return
-    if not secrets.compare_digest(request.headers.get("X-Internal-Key", ""), key):
+    key = settings.AI_SERVICE_KEY
+    if not key:
+        # Без ключа відкрито лише локально; деінде закрито, щоб забутий секрет не відкрив сервіс
+        if settings.is_development:
+            return
+        raise HTTPException(status_code=503, detail="AI_SERVICE_KEY is not configured")
+    if not secrets.compare_digest(request.headers.get("X-Internal-Key", "").encode(), key.encode()):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
 if not settings.AI_SERVICE_KEY:
-    print("WARNING: AI_SERVICE_KEY не задано, AI-сервіс приймає запити без ключа.")
+    print("WARNING: AI_SERVICE_KEY не задано: у development запити без ключа, інакше 503.")
 
-app = FastAPI(title="AI Knowledge Service", dependencies=[Depends(require_internal_key)])
+_docs = {} if settings.is_development else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title="AI Knowledge Service", dependencies=[Depends(require_internal_key)], **_docs)
 
 @app.get("/")
 def root():

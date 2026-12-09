@@ -15,6 +15,7 @@ load_dotenv()
 
 # Вкажіть правильний URL до вашого бекенду
 API_URL = "http://0.0.0.0:8000/rag/ask"
+API_HEADERS = {"X-Internal-Key": os.getenv("AI_SERVICE_KEY", "")}
 
 # --- Custom Evaluator (LLM-as-a-judge замість RAGAS) ---
 class MetricScore(BaseModel):
@@ -119,7 +120,7 @@ async def run_evaluation(
         ttft = None
         
         try:
-            resp = requests.post(API_URL, json=payload, stream=True, timeout=120)
+            resp = requests.post(API_URL, json=payload, headers=API_HEADERS, stream=True, timeout=120)
             resp.raise_for_status()
             
             answer_parts = []
