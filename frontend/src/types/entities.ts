@@ -59,7 +59,7 @@ export type Tag = {
 export type User = {
     id: string;
     userName: string;
-    email: string;
+    email?: string | null; // null на чужому профілі
     about?: string;
     phoneNumber?: string;
     isBanned?: boolean;

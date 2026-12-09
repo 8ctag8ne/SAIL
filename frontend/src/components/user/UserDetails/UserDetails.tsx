@@ -170,7 +170,7 @@ const UserDetails: React.FC<Props> = ({ user, showEdit = true, onDeleted, onUpda
                 />
               )}
             </Box>
-            <Typography variant="body1" color="text.secondary">{user.email}</Typography>
+            {user.email && <Typography variant="body1" color="text.secondary">{user.email}</Typography>}
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
               Роль: <b>{getHighestRole(user.roles)}</b>
             </Typography>
