@@ -5,7 +5,7 @@
       "args": [
         "-l",
         "-c",
-        "source ~/.zshrc 2>/dev/null; npx -y @supabase/mcp-server-supabase --project-ref \"$SUPABASE_PROJECT_REF\" --access-token \"$SUPABASE_ACCESS_TOKEN\""
+        "source ~/.zshrc 2>/dev/null; npx -y @supabase/mcp-server-supabase --read-only --project-ref \"$SUPABASE_PROJECT_REF\" --access-token \"$SUPABASE_ACCESS_TOKEN\""
       ]
     },
     "supabase-db": {
