@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Razor.Hosting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace api.Controllers
 {
@@ -27,8 +28,10 @@ namespace api.Controllers
         private readonly SignInManager<User> _signInManager;
         private readonly RoleManager<IdentityRole> _roleManager;
         private readonly ITokenService _tokenService;
-        public AccountController(UserManager<User> userManager, ITokenService tokenService, SignInManager<User> signInManager, RoleManager<IdentityRole> roleManager)
+        private readonly IMemoryCache _cache;
+        public AccountController(UserManager<User> userManager, ITokenService tokenService, SignInManager<User> signInManager, RoleManager<IdentityRole> roleManager, IMemoryCache cache)
         {
+            _cache = cache;
             _userManager = userManager;
             _roleManager = roleManager;
             _tokenService = tokenService;
@@ -203,6 +206,7 @@ namespace api.Controllers
                 return NotFound();
             }
             var result = await _userManager.DeleteAsync(user);
+            _cache.Remove(ClaimsExtension.AuthCacheKey(user.Id));
             return Ok(result);
         }
 
@@ -266,6 +270,7 @@ namespace api.Controllers
 
             var currentRoles = await _userManager.GetRolesAsync(user);
             var resultRemove = await _userManager.RemoveFromRolesAsync(user, currentRoles);
+            _cache.Remove(ClaimsExtension.AuthCacheKey(user.Id));
             if (!resultRemove.Succeeded)
                 return BadRequest(resultRemove.Errors);
 
@@ -296,6 +301,7 @@ namespace api.Controllers
             user.BannedAt = DateTime.UtcNow;
 
             var result = await _userManager.UpdateAsync(user);
+            _cache.Remove(ClaimsExtension.AuthCacheKey(user.Id));
             if (!result.Succeeded)
             {
                 return StatusCode(500, result.Errors);
@@ -319,6 +325,7 @@ namespace api.Controllers
             user.BannedAt = null;
 
             var result = await _userManager.UpdateAsync(user);
+            _cache.Remove(ClaimsExtension.AuthCacheKey(user.Id));
             if (!result.Succeeded)
             {
                 return StatusCode(500, result.Errors);

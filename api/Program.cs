@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Security.Claims;
 using System.Text.Json.Serialization;
+using api.Extensions;
 using api.Helpers;
 using api.Models.Entities;
 using api.Services.Implementations;
@@ -92,8 +93,8 @@ builder.Services.AddAuthentication(options => {
             }
 
             var services = context.HttpContext.RequestServices;
-            // shortcut: a ban, deletion or role change applies within a minute, not at once; evict this key in those endpoints if that matters.
-            var roles = await services.GetRequiredService<IMemoryCache>().GetOrCreateAsync($"auth_user_{userId}", async entry =>
+            // Кеш на хвилину; AccountController скидає його при бані, ролі, видаленні.
+            var roles = await services.GetRequiredService<IMemoryCache>().GetOrCreateAsync(ClaimsExtension.AuthCacheKey(userId), async entry =>
             {
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1);
                 var userManager = services.GetRequiredService<UserManager<User>>();

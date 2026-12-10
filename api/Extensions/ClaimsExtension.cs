@@ -10,5 +10,8 @@ namespace api.Extensions
         {
             return user.FindFirstValue(ClaimTypes.NameIdentifier)!;
         }
+
+        // Ключ кешу ролей/бану в OnTokenValidated; скидайте його, змінивши користувача.
+        public static string AuthCacheKey(string userId) => $"auth_user_{userId}";
     }
 }
