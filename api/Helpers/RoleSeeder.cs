@@ -9,7 +9,7 @@ public static class RoleHelper
     public static async Task SeedRolesAndAdmin(IServiceProvider serviceProvider, ITokenService tokenService)
     {
         var roleManager = serviceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-        
+
         // Визначення системних ролей із фіксованими ідентифікаторами для нової інфраструктури
         var roleDefinitions = new (string Name, string Id)[]
         {
@@ -34,38 +34,60 @@ public static class RoleHelper
 
         var userManager = serviceProvider.GetRequiredService<UserManager<User>>();
 
-        // Пошук дефолтного адміністратора
-        var adminEmail = "admin@example.com";
-        var adminUser = await userManager.FindByEmailAsync(adminEmail) 
-                     ?? await userManager.FindByNameAsync("admin");
+        var admins = await userManager.GetUsersInRoleAsync("Admin");
 
-        if (adminUser == null)
+        // Знешкодження адміна, створеного старим сидером із публічно відомим паролем: без пароля й без ролі Admin
+        foreach (var legacyAdmin in admins.ToList())
         {
-            // Створення адміністратора з нуля при розгортанні на новій БД
-            var user = new User
+            if (await userManager.CheckPasswordAsync(legacyAdmin, "Admin123!"))
             {
-                UserName = "admin",
-                Email = adminEmail
-            };
-
-            var result = await userManager.CreateAsync(user, "Admin123!");
-            if (result.Succeeded)
-            {
-                await userManager.AddToRoleAsync(user, "User");
-                await userManager.AddToRoleAsync(user, "Admin");
+                await userManager.RemoveFromRoleAsync(legacyAdmin, "Admin");
+                await userManager.RemovePasswordAsync(legacyAdmin);
+                admins.Remove(legacyAdmin);
+                Console.WriteLine($"Admin '{legacyAdmin.UserName}' had the old default password: removed its Admin role and password.");
             }
         }
-        else
+
+        // Адміністратор створюється лише тоді, коли в БД ще немає жодного адміна
+        if (admins.Count > 0)
         {
-            // Якщо користувач вже існує в БД — додаємо тільки ті ролі, яких бракує (нічого не видаляючи)
-            if (!await userManager.IsInRoleAsync(adminUser, "Admin"))
+            return;
+        }
+
+        // Облікові дані беруться лише з конфігурації; без них адміна не створюємо
+        var configuration = serviceProvider.GetRequiredService<IConfiguration>();
+        var adminEmail = configuration["ADMIN_EMAIL"]?.Trim();
+        var adminPassword = configuration["ADMIN_PASSWORD"];
+        if (string.IsNullOrWhiteSpace(adminEmail) || string.IsNullOrWhiteSpace(adminPassword))
+        {
+            Console.WriteLine("No Admin user exists and ADMIN_EMAIL/ADMIN_PASSWORD are not set: skipping admin seeding.");
+            return;
+        }
+
+        // Завжди новий обліковий запис: роль ніколи не видається наявному користувачу за email чи іменем.
+        // Ім'я — частина email до '@', щоб сама адреса не показувалась як автор коментарів і списків.
+        var user = new User
+        {
+            UserName = adminEmail.Split('@')[0],
+            Email = adminEmail
+        };
+
+        var result = await userManager.CreateAsync(user, adminPassword);
+        if (result.Succeeded)
+        {
+            result = await userManager.AddToRolesAsync(user, new[] { "User", "Admin" });
+            if (!result.Succeeded)
             {
-                await userManager.AddToRoleAsync(adminUser, "Admin");
-            }
-            if (!await userManager.IsInRoleAsync(adminUser, "User"))
-            {
-                await userManager.AddToRoleAsync(adminUser, "User");
+                // Без ролі Admin цей обліковий запис лише заблокував би повторну спробу на наступному старті
+                await userManager.DeleteAsync(user);
             }
         }
+        if (!result.Succeeded)
+        {
+            Console.WriteLine($"Admin seeding failed (set another ADMIN_EMAIL or free this name/email): {string.Join("; ", result.Errors.Select(e => e.Description))}");
+            return;
+        }
+
+        Console.WriteLine($"Seeded Admin '{user.UserName}' from ADMIN_EMAIL.");
     }
 }

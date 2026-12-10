@@ -32,6 +32,8 @@ services:
       - JWT__Issuer=YOUR_JWT_ISSUER
       - JWT__Audience=YOUR_JWT_AUDIENCE
       - JWT__SigningKey=YOUR_JWT_KEY
+      - ADMIN_EMAIL=YOUR_ADMIN_EMAIL # перший адмін, лише якщо в БД ще немає жодного
+      - ADMIN_PASSWORD=YOUR_ADMIN_PASSWORD
       - SMTP_HOST=SMTP_HOST
       - SMTP_PORT=PORT
       - SMTP_USER=EMAIL
