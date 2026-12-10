@@ -6,6 +6,7 @@ from typing import List
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from app.db.models import DocumentChunk
 from app.services.chunking_strategies.base import BaseChunkingStrategy
+from app.services.llm_service import gather_or_cancel
 
 class SimpleChunkingStrategy(BaseChunkingStrategy):
     async def chunk_document(self, book_id: int, markdown_text: str) -> List[DocumentChunk]:
@@ -35,7 +36,7 @@ class SimpleChunkingStrategy(BaseChunkingStrategy):
             batch_texts = chunks_texts[i:i + batch_size]
             
             # Паралельна обробка тільки ДЛЯ ОДНІЄЇ ПАРТІЇ
-            embeddings = await asyncio.gather(*[self.llm_service.generate_embedding(t) for t in batch_texts])
+            embeddings = await gather_or_cancel(*[self.llm_service.generate_embedding(t) for t in batch_texts])
             
             # Формування об'єктів DocumentChunk і додавання до all_chunks
             for t, emb in zip(batch_texts, embeddings):

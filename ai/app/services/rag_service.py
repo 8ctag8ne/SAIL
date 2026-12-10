@@ -28,7 +28,12 @@ class AsyncCustomVectorRetriever(BaseRetriever):
         raise NotImplementedError("This retriever only supports async operations.")
 
     async def _aget_relevant_documents(self, query: str, *, run_manager: CallbackManagerForRetrieverRun) -> List[Document]:
-        query_embedding = await self.llm_service.generate_embedding(query)
+        try:
+            query_embedding = await self.llm_service.generate_embedding(query)
+        except Exception as e:
+            # Як і до ретраїв: без векторних збігів (у гібридному пошуку лишається BM25), а не 500
+            print(f"Query embedding failed, no vector results: {e}")
+            return []
         if not query_embedding:
             return []
             

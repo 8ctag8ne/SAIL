@@ -5,10 +5,21 @@ import json
 import asyncio
 from typing import List
 from openai import AsyncOpenAI
-import openai
-from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 import pymupdf
 import base64
+
+
+async def gather_or_cancel(*coros):
+    """asyncio.gather, що при першій помилці скасовує решту, щоб вони не платили за виклики, які вже нікому не потрібні."""
+    tasks = [asyncio.ensure_future(c) for c in coros]
+    try:
+        return await asyncio.gather(*tasks)
+    except BaseException:
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+
 
 class LLMService:
     def __init__(self, api_key: str = None):
@@ -17,6 +28,9 @@ class LLMService:
             base_url="https://openrouter.ai/api/v1",
             api_key=self.api_key,
         )
+        # Індексація книги: SDK повторює 408/409/429/5xx, таймаути й обриви з backoff і Retry-After, інші 4xx — ні.
+        # Інтерактивні виклики лишаються на дефолтних 2 повторах, щоб не затримувати відповідь користувачу.
+        self.ingest_client = self.client.with_options(max_retries=5)
         self.embedding_model = os.getenv("EMBEDDING_MODEL", "qwen/qwen3-embedding-4b")
         self.summary_model = os.getenv("SUMMARY_MODEL", "qwen/qwen3-vl-8b-instruct")
         self.chat_model = os.getenv("CHAT_MODEL", "qwen/qwen3-vl-8b-instruct")
@@ -27,11 +41,6 @@ class LLMService:
         # Обмежуємо кількість одночасних запитів до API
         self.semaphore = asyncio.Semaphore(5)
 
-    @retry(
-        stop=stop_after_attempt(5),
-        wait=wait_exponential(multiplier=1, min=2, max=10),
-        retry=retry_if_exception_type((openai.RateLimitError, openai.APITimeoutError, openai.APIConnectionError))
-    )
     async def generate_embedding(self, text: str) -> list[float]:
         if not text.strip():
             return []
@@ -40,21 +49,17 @@ class LLMService:
         
         async with self.semaphore:
             try:
-                response = await self.client.embeddings.create(
+                response = await self.ingest_client.embeddings.create(
                     input=text,
                     model=model,
                     encoding_format="float"
                 )
                 return response.data[0].embedding[:2560]
             except Exception as e:
+                # Пробрасуємо: порожній ембединг однаково впаде на commit, але після оплати решти батчів
                 print(f"Error generating embedding: {e}")
-                return []
+                raise
 
-    @retry(
-        stop=stop_after_attempt(5),
-        wait=wait_exponential(multiplier=1, min=2, max=10),
-        retry=retry_if_exception_type((openai.RateLimitError, openai.APITimeoutError, openai.APIConnectionError))
-    )
     async def summarize_section(self, section_title: str, texts: list[str]) -> str:
         """Суммаризація секції з жорстким збереженням мови, термінології та об'єму."""
         if not texts:
@@ -84,7 +89,7 @@ class LLMService:
 
         try:
             async with self.semaphore:
-                response = await self.client.chat.completions.create(
+                response = await self.ingest_client.chat.completions.create(
                     model=self.summary_model,
                     messages=[
                         {"role": "system", "content": system_prompt},
@@ -93,16 +98,12 @@ class LLMService:
                     temperature=0.1, 
                     max_tokens=350 
                 )
-                return response.choices[0].message.content.strip()
+                # content буває None (відмова моделі) — це не збій, секція просто без summary
+                return (response.choices[0].message.content or "").strip()
         except Exception as e:
             print(f"Summarization error: {e}")
-            return ""
+            raise
 
-    @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=2, max=10),
-        retry=retry_if_exception_type((openai.RateLimitError, openai.APITimeoutError, openai.APIConnectionError))
-    )
     async def extract_metadata(self, text: str, existing_tags: list[str], cover_base64: str = None) -> dict:
         system_prompt = (
             "Ти — головний військовий бібліотекар-архіваріус. Твоє завдання: зображення обкладинки документа ТА текст перших сторінок. "
@@ -186,11 +187,6 @@ class LLMService:
                 "tags": []
             }
 
-    @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=2, max=10),
-        retry=retry_if_exception_type((openai.RateLimitError, openai.APITimeoutError, openai.APIConnectionError))
-    )
     async def generate_rag_answer(self, query: str, context: str, temperature: float = 0.7) -> str:
         async with self.semaphore:
             try:

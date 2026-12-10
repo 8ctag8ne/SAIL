@@ -8,6 +8,7 @@ from app.db.models import DocumentChunk, Book
 from app.db.database import AsyncSessionLocal
 from sqlalchemy.future import select
 from app.services.chunking_strategies.base import BaseChunkingStrategy
+from app.services.llm_service import gather_or_cancel
 
 class HierarchicalChunkingStrategy(BaseChunkingStrategy):
     def __init__(self, llm_service):
@@ -73,7 +74,7 @@ class HierarchicalChunkingStrategy(BaseChunkingStrategy):
                 node['composite_text'] = breadcrumb
                 texts_to_embed.append(breadcrumb)
                 
-            embeddings = await asyncio.gather(*[self.llm_service.generate_embedding(t) for t in texts_to_embed])
+            embeddings = await gather_or_cancel(*[self.llm_service.generate_embedding(t) for t in texts_to_embed])
             
             for node, emb in zip(batch, embeddings):
                 chunk = DocumentChunk(
@@ -173,7 +174,7 @@ class HierarchicalChunkingStrategy(BaseChunkingStrategy):
                 
         if child_tasks:
             # Чекаємо, поки всі діти нижніх рівнів зроблять свої summary
-            await asyncio.gather(*child_tasks)
+            await gather_or_cancel(*child_tasks)
             
         # 2. Формуємо пули задач для суммаризації на поточному рівні
         summarize_tasks = []
@@ -203,7 +204,7 @@ class HierarchicalChunkingStrategy(BaseChunkingStrategy):
 
         # 3. Виконуємо всі запити батчем (Семафор в llm_service випустить їх по 5 штук)
         if summarize_tasks:
-            summaries = await asyncio.gather(*summarize_tasks)
+            summaries = await gather_or_cancel(*summarize_tasks)
             
             for node, summary in zip(nodes_to_summarize, summaries):
                 node["summary"] = summary
