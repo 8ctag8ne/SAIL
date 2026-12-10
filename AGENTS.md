@@ -18,7 +18,9 @@ offers the same MCP servers: `supabase`, `supabase-db` and `railway`. They point
 (Supabase project, its database, Railway) and read `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN`,
 `SUPABASE_DB_URL` and `RAILWAY_API_TOKEN` from your `~/.zshrc`; without them they don't work.
 An interactive Claude Code asks before it enables them, but a `claude -p` run can start them
-without asking. Treat anything done through them as a production write.
+without asking. `supabase` runs with `--read-only` and `supabase-db` only runs read-only queries,
+but `railway` can deploy and change services: treat anything done through it as a production write.
+No token is stored in the config; keep it that way.
 
 ## How the parts fit
 
