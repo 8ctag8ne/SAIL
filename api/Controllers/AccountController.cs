@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using api.Extensions;
 using api.Mappers;
@@ -242,7 +243,15 @@ namespace api.Controllers
         {
             var user = await _userManager.FindByIdAsync(id);
             if (user == null) return NotFound();
-            return Ok(await user.toUserDto(_userManager));
+            var dto = await user.toUserDto(_userManager);
+            // Контакти бачать лише сам користувач та Admin
+            // За id, не за іменем: ім'я в токені застаріває після перейменування
+            if (user.Id != User.FindFirstValue(ClaimTypes.NameIdentifier) && !User.IsInRole("Admin"))
+            {
+                dto.Email = null;
+                dto.PhoneNumber = null;
+            }
+            return Ok(dto);
         }
 
         [HttpPost("set-role")]

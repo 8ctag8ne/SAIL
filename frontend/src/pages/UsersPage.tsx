@@ -67,7 +67,7 @@ const UsersPage: React.FC = () => {
     if (!q) return true;
     return (
       u.userName.toLowerCase().includes(q) ||
-      u.email.toLowerCase().includes(q) ||
+      u.email?.toLowerCase().includes(q) ||
       (u.banReason && u.banReason.toLowerCase().includes(q))
     );
   });
