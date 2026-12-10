@@ -28,6 +28,7 @@ services:
       # ВАЖЛИВО: Host=db (назва сервісу в мережі Docker)
       - DB_CONNECTION_LOCAL=Host=db;Database=sail_db;Username=postgres;Password=password
       - AI_SERVICE_URL=http://ai-service:8000 # Посилання на Python сервіс
+      - AI_SERVICE_KEY=change_me # Той самий секрет, що й в ai-service
       - AllowedOrigins=http://localhost:3000
       - JWT__Issuer=YOUR_JWT_ISSUER
       - JWT__Audience=YOUR_JWT_AUDIENCE
@@ -58,6 +59,7 @@ services:
       - OPENROUTER_API_KEY=your_key_here
       - OLLAMA_API_BASE=http://host.docker.internal:11434/v1
       - MAIN_API_URL=http://api:8080
+      - AI_SERVICE_KEY=change_me
       - _JAVA_OPTIONS=-Xms64m -Xmx384m -XX:+UseSerialGC
     ports:
       - "8000:8000"

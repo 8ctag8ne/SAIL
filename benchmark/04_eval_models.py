@@ -15,6 +15,7 @@ warnings.filterwarnings("ignore")
 load_dotenv()
 
 API_URL = "http://0.0.0.0:8000/rag/ask"
+API_HEADERS = {"X-Internal-Key": os.getenv("AI_SERVICE_KEY", "")}
 
 # --- Custom Evaluator (LLM-as-a-judge замість RAGAS) ---
 class MetricScore(BaseModel):
@@ -107,7 +108,7 @@ async def run_model_evaluation(
         ttft_answer = None
         
         try:
-            resp = requests.post(API_URL, json=payload, stream=True, timeout=120)
+            resp = requests.post(API_URL, json=payload, headers=API_HEADERS, stream=True, timeout=120)
             resp.raise_for_status()
             
             answer_parts = []

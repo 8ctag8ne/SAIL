@@ -11,7 +11,9 @@ class Settings(BaseSettings):
     OPENROUTER_API_KEY: Optional[str] = None
     OLLAMA_API_BASE: Optional[str] = None  
     MAIN_API_URL: str = "http://localhost:8080"
-    
+    # Спільний секрет із api (заголовок X-Internal-Key); без нього сервіс відкритий
+    AI_SERVICE_KEY: Optional[str] = None
+
     @field_validator("MAIN_API_URL", mode="after")
     @classmethod
     def normalize_main_api_url(cls, v: str) -> str:
