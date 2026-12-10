@@ -27,7 +27,6 @@ namespace api.Controllers
         private readonly SignInManager<User> _signInManager;
         private readonly RoleManager<IdentityRole> _roleManager;
         private readonly ITokenService _tokenService;
-        // public async Task<User> CurrentUser () => await _userManager.FindByNameAsync(User.GetUsername());
         public AccountController(UserManager<User> userManager, ITokenService tokenService, SignInManager<User> signInManager, RoleManager<IdentityRole> roleManager)
         {
             _userManager = userManager;
@@ -132,8 +131,7 @@ namespace api.Controllers
         [Authorize]
         public async Task<IActionResult> EditAsync([FromRoute] string id, [FromBody] UserUpdateDto userUpdateDto)
         {
-            var userName = User.GetUsername();
-            var currentUser = await _userManager.FindByNameAsync(userName);
+            var currentUser = await _userManager.FindByIdAsync(User.GetUserId());
             if(currentUser == null)
             {
                 return BadRequest();
@@ -188,8 +186,7 @@ namespace api.Controllers
         [Authorize]
         public async Task<IActionResult> DeleteAsync([FromRoute] string id)
         {
-            var userName = User.GetUsername();
-            var currentUser = await _userManager.FindByNameAsync(userName);
+            var currentUser = await _userManager.FindByIdAsync(User.GetUserId());
             if(currentUser == null)
             {
                 return BadRequest();
@@ -228,8 +225,7 @@ namespace api.Controllers
         [Authorize]
         public async Task<IActionResult> GetProfile()
         {
-            var username = User.GetUsername();
-            var user = await _userManager.FindByNameAsync(username);
+            var user = await _userManager.FindByIdAsync(User.GetUserId());
             if(user == null)
             {
                 return Unauthorized();

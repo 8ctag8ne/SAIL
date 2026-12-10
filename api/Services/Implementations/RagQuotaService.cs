@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using api.Extensions;
 using Microsoft.Extensions.Caching.Memory;
 using MilLib.Models.DTOs.Ai;
 using MilLib.Services.Interfaces;
@@ -16,7 +17,7 @@ namespace MilLib.Services.Implementations
             _cache = cache;
         }
 
-        public Task<RagQuotaDto> GetQuotaAsync(ClaimsPrincipal user, string? deviceId, string? ipAddress)
+        public Task<RagQuotaDto> GetQuotaAsync(ClaimsPrincipal user, string? ipAddress)
         {
             var now = DateTime.UtcNow;
             var resetAt = now.Date.AddDays(1);
@@ -37,7 +38,7 @@ namespace MilLib.Services.Implementations
             }
 
             // 2. Regular User or Guest
-            var (cacheKey, dailyLimit) = GetQuotaKeyAndLimit(user, deviceId, ipAddress);
+            var (cacheKey, dailyLimit) = GetQuotaKeyAndLimit(user, ipAddress);
             var used = _cache.TryGetValue(cacheKey, out int currentUsed) ? currentUsed : 0;
             var remaining = Math.Max(0, dailyLimit - used);
 
@@ -52,7 +53,7 @@ namespace MilLib.Services.Implementations
             });
         }
 
-        public Task<(bool IsAllowed, RagQuotaDto Quota)> TryConsumeQuotaAsync(ClaimsPrincipal user, string? deviceId, string? ipAddress)
+        public Task<(bool IsAllowed, RagQuotaDto Quota)> TryConsumeQuotaAsync(ClaimsPrincipal user, string? ipAddress)
         {
             var now = DateTime.UtcNow;
             var resetAt = now.Date.AddDays(1);
@@ -74,7 +75,7 @@ namespace MilLib.Services.Implementations
             }
 
             // 2. Regular User or Guest
-            var (cacheKey, dailyLimit) = GetQuotaKeyAndLimit(user, deviceId, ipAddress);
+            var (cacheKey, dailyLimit) = GetQuotaKeyAndLimit(user, ipAddress);
 
             lock (string.Intern(cacheKey))
             {
@@ -117,22 +118,14 @@ namespace MilLib.Services.Implementations
                    (user.IsInRole("Admin") || user.HasClaim(ClaimTypes.Role, "Admin"));
         }
 
-        private static (string Key, int Limit) GetQuotaKeyAndLimit(ClaimsPrincipal user, string? deviceId, string? ipAddress)
+        private static (string Key, int Limit) GetQuotaKeyAndLimit(ClaimsPrincipal user, string? ipAddress)
         {
             if (user.Identity?.IsAuthenticated == true)
             {
-                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                    ?? user.FindFirst("sub")?.Value
-                    ?? user.Identity.Name
-                    ?? "unknown_user";
-                return ($"rag_quota_user_{userId}", UserDailyLimit);
+                return ($"rag_quota_user_{user.GetUserId()}", UserDailyLimit);
             }
 
-            if (!string.IsNullOrWhiteSpace(deviceId))
-            {
-                return ($"rag_quota_guest_dev_{deviceId.Trim()}", GuestDailyLimit);
-            }
-
+            // Гостей рахуємо за IP, а не за X-Device-Id: заголовок обирає клієнт, і новий щоразу обходив ліміт.
             var safeIp = string.IsNullOrWhiteSpace(ipAddress) ? "anonymous" : ipAddress.Trim();
             return ($"rag_quota_guest_ip_{safeIp}", GuestDailyLimit);
         }

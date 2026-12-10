@@ -73,8 +73,7 @@ namespace MilLib.Controllers
         {
             try
             {
-                var username = User.GetUsername();
-                var currentUser = await _userManager.FindByNameAsync(username);
+                var currentUser = await _userManager.FindByIdAsync(User.GetUserId());
                 if (currentUser == null)
                     return Unauthorized(new { message = "User not found" });
 
@@ -97,8 +96,7 @@ namespace MilLib.Controllers
         {
             try
             {
-                var username = User.GetUsername();
-                var currentUser = await _userManager.FindByNameAsync(username);
+                var currentUser = await _userManager.FindByIdAsync(User.GetUserId());
                 if (currentUser == null)
                     return Unauthorized(new { message = "User not found" });
 
@@ -128,8 +126,7 @@ namespace MilLib.Controllers
         {
             try
             {
-                var username = User.GetUsername();
-                var currentUser = await _userManager.FindByNameAsync(username);
+                var currentUser = await _userManager.FindByIdAsync(User.GetUserId());
                 if (currentUser == null)
                     return Unauthorized(new { message = "User not found" });
 

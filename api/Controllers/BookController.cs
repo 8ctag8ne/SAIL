@@ -31,8 +31,7 @@ namespace MilLib.Controllers
                 string? userId = null;
                 if (User.Identity?.IsAuthenticated == true)
                 {
-                    var username = User.GetUsername();
-                    var user = await _userManager.FindByNameAsync(username);
+                    var user = await _userManager.FindByIdAsync(User.GetUserId());
                     userId = user?.Id;
                 }
 
@@ -53,8 +52,7 @@ namespace MilLib.Controllers
                 string? userId = null;
                 if (User.Identity?.IsAuthenticated == true)
                 {
-                    var username = User.GetUsername();
-                    var user = await _userManager.FindByNameAsync(username);
+                    var user = await _userManager.FindByIdAsync(User.GetUserId());
                     userId = user?.Id;
                 }
 
@@ -135,8 +133,7 @@ namespace MilLib.Controllers
         {
             try
             {
-                var username = User.GetUsername();
-                var user = await _userManager.FindByNameAsync(username);
+                var user = await _userManager.FindByIdAsync(User.GetUserId());
                 if (user == null)
                     return Unauthorized(new { message = "User not found" });
 
@@ -161,8 +158,7 @@ namespace MilLib.Controllers
                 string? currentUserId = null;
                 if (User.Identity?.IsAuthenticated == true)
                 {
-                    var username = User.GetUsername();
-                    var user = await _userManager.FindByNameAsync(username);
+                    var user = await _userManager.FindByIdAsync(User.GetUserId());
                     currentUserId = user?.Id;
                 }
 
@@ -185,8 +181,7 @@ namespace MilLib.Controllers
         {
             try
             {
-                var username = User.GetUsername();
-                var user = await _userManager.FindByNameAsync(username);
+                var user = await _userManager.FindByIdAsync(User.GetUserId());
                 if (user == null)
                     return Unauthorized(new { message = "User not found" });
 
