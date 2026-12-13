@@ -5,6 +5,7 @@ using api.Models.Entities;
 using api.Services.Implementations;
 using api.Services.Interfaces;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
@@ -215,6 +216,20 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+
+// Railway's edge overwrites X-Real-IP with the caller's address (its X-Forwarded-For hop count varies).
+// Trust it only from private/CGNAT peers: Railway publishes no proxy ranges, today it is 100.64.0.0/10.
+var forwardedOptions = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor,
+    ForwardedForHeaderName = "X-Real-IP",
+    ForwardLimit = 1
+};
+foreach (var (prefix, length) in new[] { ("10.0.0.0", 8), ("172.16.0.0", 12), ("192.168.0.0", 16), ("100.64.0.0", 10), ("fc00::", 7) })
+{
+    forwardedOptions.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(System.Net.IPAddress.Parse(prefix), length));
+}
+app.UseForwardedHeaders(forwardedOptions);
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment() || app.Environment.IsProduction())
