@@ -15,9 +15,7 @@ namespace api.Extensions
             if (controller.User.Identity?.IsAuthenticated != true)
             return null;
         
-            var username = controller.User.GetUsername();
-            var user = await userManager.FindByNameAsync(username);
-            return user;
+            return await userManager.FindByIdAsync(controller.User.GetUserId());
         }
     }
 }

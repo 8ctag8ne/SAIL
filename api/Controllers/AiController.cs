@@ -208,9 +208,8 @@ namespace MilLib.Controllers
         [HttpGet("rag/quota")]
         public async Task<IActionResult> GetRagQuota()
         {
-            var deviceId = Request.Headers["X-Device-Id"].FirstOrDefault();
-            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? Request.Headers["X-Forwarded-For"].FirstOrDefault();
-            var quota = await _ragQuotaService.GetQuotaAsync(User, deviceId, ip);
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
+            var quota = await _ragQuotaService.GetQuotaAsync(User, ip);
             return Ok(quota);
         }
 
@@ -224,9 +223,8 @@ namespace MilLib.Controllers
                 return;
             }
 
-            var deviceId = Request.Headers["X-Device-Id"].FirstOrDefault();
-            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? Request.Headers["X-Forwarded-For"].FirstOrDefault();
-            var currentQuota = await _ragQuotaService.GetQuotaAsync(User, deviceId, ip);
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
+            var currentQuota = await _ragQuotaService.GetQuotaAsync(User, ip);
 
             if (!currentQuota.IsUnlimited && currentQuota.Remaining <= 0)
             {
@@ -288,7 +286,7 @@ namespace MilLib.Controllers
                         chunkText.Contains("\"type\":\"thinking\"") ||
                         chunkText.Contains("\"type\": \"thinking\""))
                     {
-                        await _ragQuotaService.TryConsumeQuotaAsync(User, deviceId, ip);
+                        await _ragQuotaService.TryConsumeQuotaAsync(User, ip);
                         hasConsumedQuota = true;
                     }
                 }
@@ -306,9 +304,8 @@ namespace MilLib.Controllers
                 return BadRequest("Query cannot be empty.");
             }
 
-            var deviceId = Request.Headers["X-Device-Id"].FirstOrDefault();
-            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? Request.Headers["X-Forwarded-For"].FirstOrDefault();
-            var currentQuota = await _ragQuotaService.GetQuotaAsync(User, deviceId, ip);
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
+            var currentQuota = await _ragQuotaService.GetQuotaAsync(User, ip);
 
             if (!currentQuota.IsUnlimited && currentQuota.Remaining <= 0)
             {
@@ -342,7 +339,7 @@ namespace MilLib.Controllers
             var responseData = await response.Content.ReadAsStringAsync();
             if (responseData.Contains("\"answer\"") && !responseData.Contains("\"answer\":\"\"") && !responseData.Contains("\"answer\": \"\""))
             {
-                await _ragQuotaService.TryConsumeQuotaAsync(User, deviceId, ip);
+                await _ragQuotaService.TryConsumeQuotaAsync(User, ip);
             }
 
             return Content(responseData, "application/json");

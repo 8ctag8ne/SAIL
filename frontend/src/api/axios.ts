@@ -25,4 +25,13 @@ instance.interceptors.request.use((config: any) => {
   return config;
 });
 
+// Сервер відхиляє токен видаленого чи заблокованого користувача: виходимо, а не лишаємось «увійшли».
+instance.interceptors.response.use((response) => response, (error) => {
+  if (error?.response?.status === 401 && localStorage.getItem("token")) {
+    localStorage.clear();
+    window.location.href = "/login";
+  }
+  return Promise.reject(error);
+});
+
 export default instance;

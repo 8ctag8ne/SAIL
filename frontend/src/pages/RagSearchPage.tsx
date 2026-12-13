@@ -15,7 +15,6 @@ import Switch from "@mui/material/Switch";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import { useTour } from "../contexts/TourContext";
 import { useAuth } from "../contexts/AuthContext";
-import { getDeviceId } from "../utils/deviceId";
 import RagQuotaBadge from "../components/ui/RagQuotaBadge";
 
 const memoryCache = new Map<string, { ragResult: RagResponse; thinkingText: string }>();
@@ -113,7 +112,6 @@ const RagSearchPage: React.FC = () => {
       const token = localStorage.getItem("token");
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
-        "X-Device-Id": getDeviceId()
       };
       if (token) {
         headers["Authorization"] = `Bearer ${token}`;

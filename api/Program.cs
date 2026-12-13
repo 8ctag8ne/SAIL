@@ -1,5 +1,7 @@
 using System.Linq;
+using System.Security.Claims;
 using System.Text.Json.Serialization;
+using api.Extensions;
 using api.Helpers;
 using api.Models.Entities;
 using api.Services.Implementations;
@@ -9,6 +11,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MilLib.Services.Implementations;
@@ -75,6 +78,41 @@ builder.Services.AddAuthentication(options => {
         IssuerSigningKey = new SymmetricSecurityKey(
             System.Text.Encoding.UTF8.GetBytes(builder.Configuration["JWT:SigningKey"]!)
         )
+    };
+    options.Events = new JwtBearerEvents
+    {
+        // Токен живе 30 днів: видалення, бан і ролі беремо з бази, а не з токена.
+        OnTokenValidated = async context =>
+        {
+            var identity = context.Principal?.Identity as ClaimsIdentity;
+            var userId = identity?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (identity == null || userId == null)
+            {
+                context.Fail("Token has no user id.");
+                return;
+            }
+
+            var services = context.HttpContext.RequestServices;
+            // Кеш на хвилину; AccountController скидає його при бані, ролі, видаленні.
+            var roles = await services.GetRequiredService<IMemoryCache>().GetOrCreateAsync(ClaimsExtension.AuthCacheKey(userId), async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1);
+                var userManager = services.GetRequiredService<UserManager<User>>();
+                var user = await userManager.FindByIdAsync(userId);
+                return user == null || user.IsBanned ? null : await userManager.GetRolesAsync(user);
+            });
+            if (roles == null)
+            {
+                context.Fail("User is deleted or banned.");
+                return;
+            }
+
+            foreach (var claim in identity.FindAll(identity.RoleClaimType).ToList())
+            {
+                identity.RemoveClaim(claim);
+            }
+            identity.AddClaims(roles.Select(role => new Claim(identity.RoleClaimType, role)));
+        }
     };
 });
 
