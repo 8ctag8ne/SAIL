@@ -5,7 +5,6 @@ pydantic
 pydantic-settings
 python-multipart
 regex
-tenacity
 pymupdf
 
 # База даних (Entity Framework style)
